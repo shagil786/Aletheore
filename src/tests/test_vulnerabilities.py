@@ -1016,6 +1016,57 @@ def test_parse_pipfile_lock_pins_skips_git_path_and_editable_entries(tmp_path):
     ]
 
 
+def test_parse_pipfile_lock_pins_skips_private_indexes_and_direct_references(tmp_path):
+    from aletheore.vulnerabilities import _parse_pipfile_lock_pins, _parse_python_pins
+
+    lock = tmp_path / "Pipfile.lock"
+    lock.write_text(
+        """\
+{
+    "_meta": {
+        "sources": [
+            {"name": "pypi", "url": "https://pypi.org/simple", "verify_ssl": true},
+            {"name": "private", "url": "https://pypi.example.com/simple", "verify_ssl": true}
+        ]
+    },
+    "default": {
+        "requests": {"index": "pypi", "version": "==2.32.3"},
+        "internal-lib": {"index": "private", "version": "==1.0.0"},
+        "unknown-index": {"index": "missing", "version": "==9.9.9"},
+        "vendored": {"file": "https://example.com/vendored.tar.gz", "version": "==1.2.3"},
+        "mercurial-lib": {"hg": "https://example.com/hg", "ref": "tip", "version": "==0.1.0"}
+    },
+    "develop": {
+        "pytest": {"version": "==8.3.3"},
+        "svn-lib": {"svn": "svn://example.com/svn", "version": "==1.0.0"},
+        "bzr-lib": {"bzr": "bzr+https://example.com/bzr", "version": "==1.0.0"}
+    }
+}
+"""
+    )
+
+    assert _parse_pipfile_lock_pins(lock) == [
+        ("requests", "2.32.3", "PyPI"),
+        ("pytest", "8.3.3", "PyPI"),
+    ]
+
+    private_only = tmp_path / "private"
+    private_only.mkdir()
+    (private_only / "requirements.txt").write_text("requests==2.32.3\n")
+    (private_only / "Pipfile.lock").write_text(
+        """\
+{
+    "_meta": {"sources": [{"name": "private", "url": "https://pypi.example.com/simple"}]},
+    "default": {"internal-lib": {"version": "==1.0.0"}},
+    "develop": {}
+}
+"""
+    )
+
+    assert _parse_pipfile_lock_pins(private_only / "Pipfile.lock") == []
+    assert _parse_python_pins(private_only) == [("requests", "2.32.3", "PyPI")]
+
+
 def test_parse_pipfile_lock_pins_invalid_json_returns_nothing(tmp_path):
     from aletheore.vulnerabilities import _parse_pipfile_lock_pins, _parse_python_pins
 

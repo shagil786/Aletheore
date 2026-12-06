@@ -251,19 +251,55 @@ def _parse_python_lock_pins(lock_file: Path) -> list[tuple[str, str, str]]:
     return pins
 
 
+# Direct references and VCS checkouts. Pipenv omits `version` for these, but a
+# hand-written or older lock can set one anyway. They are not PyPI packages.
+_PIPFILE_NON_INDEX_KEYS = frozenset({"git", "path", "file", "hg", "svn", "bzr"})
+
+
+def _pipfile_sources(data: dict) -> list[dict]:
+    meta = data.get("_meta")
+    if not isinstance(meta, dict):
+        return []
+    sources = meta.get("sources")
+    if not isinstance(sources, list):
+        return []
+    return [source for source in sources if isinstance(source, dict)]
+
+
+def _pipfile_entry_from_pypi(details: dict, sources: list[dict]) -> bool:
+    """True when this lock entry was resolved from PyPI.
+
+    `index` names a `[[source]]` in `_meta.sources`. An entry with no index
+    uses the first source. A lock with no sources is the default PyPI index.
+    A private index looked up on PyPI by name would report advisories that
+    do not apply, same as a non-PyPI source in poetry.lock or uv.lock.
+    """
+    if any(key in details for key in _PIPFILE_NON_INDEX_KEYS):
+        return False
+    index = details.get("index")
+    if index is None:
+        if not sources:
+            return True
+        return _is_pypi_lock_source(sources[0])
+    if not isinstance(index, str):
+        return False
+    for source in sources:
+        if source.get("name") == index:
+            return _is_pypi_lock_source(source)
+    return False
+
+
 def _parse_pipfile_lock_pins(lock_file: Path) -> list[tuple[str, str, str]]:
     # Pipfile.lock is JSON. `default` and `develop` are maps of
     # {name: {version: "==1.2.3", ...}}: the resolved tree, dev dependencies
-    # included, the same way composer.lock's packages-dev is. Git, path and
-    # editable installs omit `version` and carry `git` or `path` instead. A
-    # git checkout looked up on PyPI by name would report advisories that do
-    # not apply, so those entries are skipped even when a version is also set.
+    # included, the same way composer.lock's packages-dev is.
     try:
         data = json.loads(lock_file.read_text(encoding="utf-8", errors="ignore"))
     except json.JSONDecodeError:
         return []
     if not isinstance(data, dict):
         return []
+    sources = _pipfile_sources(data)
     pins = []
     for section in ("default", "develop"):
         packages = data.get(section, {})
@@ -272,7 +308,7 @@ def _parse_pipfile_lock_pins(lock_file: Path) -> list[tuple[str, str, str]]:
         for name, details in packages.items():
             if not isinstance(name, str) or not name or not isinstance(details, dict):
                 continue
-            if "git" in details or "path" in details:
+            if not _pipfile_entry_from_pypi(details, sources):
                 continue
             version = details.get("version")
             if not isinstance(version, str):
