@@ -944,8 +944,154 @@ def test_parse_pip_pins_ignores_lockfiles(tmp_path):
     repo.mkdir()
     (repo / "requirements.txt").write_text("requests==2.32.3\n")
     (repo / "poetry.lock").write_text('[[package]]\nname = "urllib3"\nversion = "2.2.3"\n')
+    (repo / "Pipfile.lock").write_text(
+        '{"default": {"urllib3": {"version": "==2.2.3"}}, "develop": {}}'
+    )
 
     assert _parse_pip_pins(repo) == [("requests", "2.32.3", "PyPI")]
+
+
+def test_parse_pipfile_lock_pins_reads_default_and_develop(tmp_path):
+    from aletheore.vulnerabilities import _parse_pipfile_lock_pins
+
+    lock = tmp_path / "Pipfile.lock"
+    lock.write_text(
+        """\
+{
+    "_meta": {
+        "requires": {"python_version": "3.11"},
+        "sources": [{"name": "pypi", "url": "https://pypi.org/simple", "verify_ssl": true}]
+    },
+    "default": {
+        "requests": {"hashes": ["sha256:abc"], "index": "pypi", "version": "==2.32.3"},
+        "Charset_Normalizer": {"version": "==3.4.0"}
+    },
+    "develop": {
+        "pytest": {"index": "pypi", "markers": "python_version >= '3.8'", "version": "==8.3.3"}
+    }
+}
+"""
+    )
+
+    assert _parse_pipfile_lock_pins(lock) == [
+        ("requests", "2.32.3", "PyPI"),
+        ("charset-normalizer", "3.4.0", "PyPI"),
+        ("pytest", "8.3.3", "PyPI"),
+    ]
+
+
+def test_parse_pipfile_lock_pins_skips_git_path_and_editable_entries(tmp_path):
+    from aletheore.vulnerabilities import _parse_pipfile_lock_pins
+
+    lock = tmp_path / "Pipfile.lock"
+    lock.write_text(
+        """\
+{
+    "default": {
+        "requests": {"version": "==2.32.3"},
+        "forked-lib": {
+            "editable": true,
+            "git": "https://github.com/example/forked-lib.git",
+            "ref": "main"
+        },
+        "local-lib": {"editable": true, "path": "."},
+        "versioned-git": {
+            "git": "https://github.com/example/versioned-git.git",
+            "ref": "abc",
+            "version": "==1.2.3"
+        }
+    },
+    "develop": {
+        "pytest": {"version": "==8.3.3"},
+        "dev-path": {"path": "../tools", "editable": true},
+        "no-version": {"hashes": ["sha256:abc"]}
+    }
+}
+"""
+    )
+
+    assert _parse_pipfile_lock_pins(lock) == [
+        ("requests", "2.32.3", "PyPI"),
+        ("pytest", "8.3.3", "PyPI"),
+    ]
+
+
+def test_parse_pipfile_lock_pins_invalid_json_returns_nothing(tmp_path):
+    from aletheore.vulnerabilities import _parse_pipfile_lock_pins, _parse_python_pins
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "Pipfile.lock").write_text("{not json")
+
+    assert _parse_pipfile_lock_pins(repo / "Pipfile.lock") == []
+    assert _parse_python_pins(repo) == []
+
+
+def test_parse_python_pins_prefers_pipfile_lock_over_requirements(tmp_path):
+    from aletheore.vulnerabilities import _parse_python_pins
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "requirements.txt").write_text("requests==1.0.0\nfastapi==0.100.0\n")
+    (repo / "Pipfile.lock").write_text(
+        """\
+{
+    "default": {"requests": {"version": "==2.32.3"}, "urllib3": {"version": "==2.2.3"}},
+    "develop": {"pytest": {"version": "==8.3.3"}}
+}
+"""
+    )
+
+    assert _parse_python_pins(repo) == [
+        ("requests", "2.32.3", "PyPI"),
+        ("urllib3", "2.2.3", "PyPI"),
+        ("pytest", "8.3.3", "PyPI"),
+    ]
+
+
+def test_parse_python_pins_invalid_pipfile_lock_falls_back_to_requirements(tmp_path):
+    # Same as poetry.lock / uv.lock: a lockfile that yields no pins does not
+    # hide the declared dependencies.
+    from aletheore.vulnerabilities import _parse_python_pins
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "requirements.txt").write_text("requests==2.32.3\n")
+    (repo / "Pipfile.lock").write_text("{not json")
+
+    assert _parse_python_pins(repo) == [("requests", "2.32.3", "PyPI")]
+
+
+def test_parse_python_pins_prefers_poetry_lock_over_pipfile_lock(tmp_path):
+    from aletheore.vulnerabilities import _parse_python_pins
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "poetry.lock").write_text('[[package]]\nname = "requests"\nversion = "2.32.3"\n')
+    (repo / "Pipfile.lock").write_text('{"default": {"urllib3": {"version": "==2.2.3"}}}')
+
+    assert _parse_python_pins(repo) == [("requests", "2.32.3", "PyPI")]
+
+
+def test_parse_python_pins_uses_pipfile_lock_when_an_earlier_lockfile_has_no_pins(tmp_path):
+    from aletheore.vulnerabilities import _parse_python_pins
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "poetry.lock").write_text("[[package]\nname = \n")
+    (repo / "Pipfile.lock").write_text('{"default": {"requests": {"version": "==2.32.3"}}}')
+
+    assert _parse_python_pins(repo) == [("requests", "2.32.3", "PyPI")]
+
+
+def test_a_directory_with_only_a_pipfile_lock_is_a_manifest_directory(tmp_path):
+    from aletheore.manifests import clear_manifest_cache, discover_manifests
+
+    (tmp_path / "api").mkdir()
+    (tmp_path / "api" / "Pipfile.lock").write_text('{"default": {}, "develop": {}}')
+    clear_manifest_cache()
+
+    assert discover_manifests(tmp_path, [])["files"] == {"api": ["Pipfile.lock"]}
 
 
 def test_parse_npm_pins_prefers_package_lock_resolved_versions(tmp_path):

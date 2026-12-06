@@ -251,16 +251,55 @@ def _parse_python_lock_pins(lock_file: Path) -> list[tuple[str, str, str]]:
     return pins
 
 
+def _parse_pipfile_lock_pins(lock_file: Path) -> list[tuple[str, str, str]]:
+    # Pipfile.lock is JSON. `default` and `develop` are maps of
+    # {name: {version: "==1.2.3", ...}}: the resolved tree, dev dependencies
+    # included, the same way composer.lock's packages-dev is. Git, path and
+    # editable installs omit `version` and carry `git` or `path` instead. A
+    # git checkout looked up on PyPI by name would report advisories that do
+    # not apply, so those entries are skipped even when a version is also set.
+    try:
+        data = json.loads(lock_file.read_text(encoding="utf-8", errors="ignore"))
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, dict):
+        return []
+    pins = []
+    for section in ("default", "develop"):
+        packages = data.get(section, {})
+        if not isinstance(packages, dict):
+            continue
+        for name, details in packages.items():
+            if not isinstance(name, str) or not name or not isinstance(details, dict):
+                continue
+            if "git" in details or "path" in details:
+                continue
+            version = details.get("version")
+            if not isinstance(version, str):
+                continue
+            version = version.removeprefix("==").strip()
+            if not version:
+                continue
+            pins.append((name.lower().replace("_", "-"), version, "PyPI"))
+    return pins
+
+
 def _parse_python_pins(repo_path: Path) -> list[tuple[str, str, str]]:
     # Lockfile preferred for vulnerability scanning: it carries the resolved
-    # transitive tree, where requirements.txt/pyproject.toml of a Poetry or uv
-    # project only declare ranges. _parse_pip_pins stays declared-only since
-    # dead-code's unused-dependency check needs direct dependencies alone (see
-    # _parse_npm_direct_pins).
-    for lock_name in ("poetry.lock", "uv.lock"):
+    # transitive tree, where requirements.txt/pyproject.toml of a Poetry, uv
+    # or Pipenv project only declare ranges. A lockfile that is missing, not
+    # valid for its format, or has no PyPI pins contributes nothing and the
+    # next lockfile (then the declared dependencies) is used. _parse_pip_pins
+    # stays declared-only since dead-code's unused-dependency check needs
+    # direct dependencies alone (see _parse_npm_direct_pins).
+    for lock_name, parser in (
+        ("poetry.lock", _parse_python_lock_pins),
+        ("uv.lock", _parse_python_lock_pins),
+        ("Pipfile.lock", _parse_pipfile_lock_pins),
+    ):
         lock_file = repo_path / lock_name
         if lock_file.exists():
-            pins = _parse_python_lock_pins(lock_file)
+            pins = parser(lock_file)
             if pins:
                 return pins
     return _parse_pip_pins(repo_path)

@@ -167,6 +167,8 @@
     "petclinic",
     "psycopg",
     "pipx",
+    "Pipenv",
+    "Pipfile",
     "pyproject",
     "pypi",
     "pytest",
