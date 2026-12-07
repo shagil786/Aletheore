@@ -475,9 +475,115 @@ namespace Demo
 
         public object Load(Stream stream)
         {
-            // A property use is not tied to its declaration in this grammar.
-            // ok: csharp-binaryformatter-deserialize
+            // ruleid: csharp-binaryformatter-deserialize
             return Formatter.Deserialize(stream);
+        }
+    }
+
+    public class ConstructorPropertySet
+    {
+        public BinaryFormatter Formatter { get; set; }
+
+        public ConstructorPropertySet(BinaryFormatter f)
+        {
+            Formatter = f;
+        }
+
+        public object Go(Stream s)
+        {
+            // ruleid: csharp-binaryformatter-deserialize
+            return Formatter.Deserialize(s);
+        }
+    }
+
+    public class ConstructorFieldInitializerNull
+    {
+        private BinaryFormatter _f = null;
+
+        public ConstructorFieldInitializerNull(BinaryFormatter f)
+        {
+            _f = f;
+        }
+
+        public object Go(Stream s)
+        {
+            // ruleid: csharp-binaryformatter-deserialize
+            return _f.Deserialize(s);
+        }
+    }
+
+    public class ConstructorFieldInitializerNullBang
+    {
+        private BinaryFormatter _f = null!;
+
+        public ConstructorFieldInitializerNullBang(BinaryFormatter f)
+        {
+            _f = f;
+        }
+
+        public object Go(Stream s)
+        {
+            // ruleid: csharp-binaryformatter-deserialize
+            return _f.Deserialize(s);
+        }
+    }
+
+    public class ConstructorFieldInitializerNew
+    {
+        private BinaryFormatter _f = new BinaryFormatter();
+
+        public ConstructorFieldInitializerNew(BinaryFormatter f)
+        {
+            _f = f;
+        }
+
+        public object Go(Stream s)
+        {
+            // ruleid: csharp-binaryformatter-deserialize
+            return _f.Deserialize(s);
+        }
+    }
+
+    public class ConstructorMultiDeclarator
+    {
+        private BinaryFormatter _a, _b;
+
+        public ConstructorMultiDeclarator(BinaryFormatter f)
+        {
+            _b = f;
+        }
+
+        public object G(Stream s)
+        {
+            // ruleid: csharp-binaryformatter-deserialize
+            return _b.Deserialize(s);
+        }
+    }
+
+    public class ConstructorObjectProperty
+    {
+        public object Formatter { get; set; }
+
+        public ConstructorObjectProperty(BinaryFormatter f)
+        {
+            Formatter = f;
+        }
+
+        public object Go(Stream s)
+        {
+            // ok: csharp-binaryformatter-deserialize
+            return Formatter.Deserialize(s);
+        }
+    }
+
+    public class UnrelatedFormatterMember
+    {
+        public object Formatter { get; set; }
+
+        public object Go(Stream s)
+        {
+            // ok: csharp-binaryformatter-deserialize
+            return Formatter.Deserialize(s);
         }
     }
 }

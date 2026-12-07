@@ -18,9 +18,9 @@ rules:
     # A C# 12 primary constructor (`class C(BinaryFormatter f)`) does not parse,
     # a record constructor is not visited, and `ref readonly` parameters do not
     # parse. `$CTOR(...)` parses and matches nothing; the name has to be the
-    # enclosing class or struct. A property use is not tied to its declaration,
-    # and `params BinaryFormatter[]` is an array, so an element call is not the
-    # parameter. `$T $F;` does match a field declaration, modifiers included.
+    # enclosing class or struct. `params BinaryFormatter[]` is an array, so an
+    # element call is not the parameter. A field declared in another partial
+    # part, or in a base class, is not connected to the use.
     pattern-either:
       - pattern: new BinaryFormatter(...).Deserialize(...)
       - pattern: new System.Runtime.Serialization.Formatters.Binary.BinaryFormatter(...).Deserialize(...)
@@ -71,9 +71,9 @@ rules:
                         regex: ^((ref|in|out)\s+)?(System\.Runtime\.Serialization\.Formatters\.Binary\.)?BinaryFormatter\??$
       # Constructor parameters have no return type, so the method patterns
       # above skip them. The constructor name has to be the enclosing class
-      # or struct. A field is reported only when it is declared as
-      # BinaryFormatter; `$T $F;` matches that declaration (modifiers included)
-      # and does not tie a property use to its declaration.
+      # or struct. The use is typed as BinaryFormatter, so a property, a
+      # field initializer, and a multi-declarator field match without a
+      # `$TFIELD $FIELD;` declaration pattern.
       - patterns:
           - pattern: $FMT.Deserialize(...)
           - pattern-either:
@@ -131,22 +131,13 @@ rules:
           - metavariable-regex:
               metavariable: $FIELD
               regex: ^[A-Za-z_][A-Za-z0-9_]*$
-          - pattern-either:
-              - pattern-inside: |
-                  class $C {
-                    ...
-                    $TFIELD $FIELD;
-                    ...
-                  }
-              - pattern-inside: |
-                  struct $C {
-                    ...
-                    $TFIELD $FIELD;
-                    ...
-                  }
-          - metavariable-regex:
-              metavariable: $TFIELD
-              regex: ^((ref|in|out)\s+)?(System\.Runtime\.Serialization\.Formatters\.Binary\.)?BinaryFormatter\??$
+          - metavariable-type:
+              metavariable: $FIELD
+              types:
+                - BinaryFormatter
+                - BinaryFormatter?
+                - System.Runtime.Serialization.Formatters.Binary.BinaryFormatter
+                - System.Runtime.Serialization.Formatters.Binary.BinaryFormatter?
           - pattern-either:
               - pattern-inside: |
                   class $C {
